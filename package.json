@@ -1,0 +1,13 @@
+{
+  "name": "trip-planner",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Trip planning app with group chat, itinerary, cost splitting and a trip worthiness score",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}
