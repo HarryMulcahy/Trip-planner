@@ -1,0 +1,14 @@
+{
+  "name": "Wander — plan trips together",
+  "short_name": "Wander",
+  "description": "Group trip planning: chat, itinerary, cost splitting.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f5f3ee",
+  "theme_color": "#0f6b62",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

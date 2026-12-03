@@ -1,0 +1,13 @@
+{
+  "name": "wander",
+  "version": "0.1.0",
+  "description": "Social trip planner — group chat, itinerary and cost splitting. Zero dependencies.",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node --test \"test/*.test.js\""
+  }
+}
