@@ -14,10 +14,48 @@ npm start            # → http://127.0.0.1:3000
 - `HOST=0.0.0.0 npm start`: let friends on the same network connect (http://<your-ip>:3000)
 - `WANDER_DATA=/path/to/file.json`: where data is stored (default `./data/wander.json`)
 - `COOKIE_SECURE=1`: set this when serving over HTTPS
+- `TRUST_PROXY=1`: set this behind a reverse proxy such as Caddy or nginx, so the login rate limit sees real visitor IPs (from `X-Forwarded-For`). Only use it when a proxy you control sets that header.
 - `npm run dev`: restarts the server automatically when files change
-- `npm test`: runs 34 tests (money maths, currency conversion, scoring, exports, every API route, receipts, map lookups, app-install files, and loading data saved by earlier versions)
+- `npm test`: runs 35 tests (money maths, currency conversion, scoring, exports, every API route, receipts, map lookups, app-install files, and loading data saved by earlier versions)
 
 Requires Node 20 or later.
+
+## Put it on your phone (free, always on)
+
+Wander needs a server that's always running and served over HTTPS. HTTPS is what lets phones add it to the home screen and use it offline. Oracle Cloud's **Always Free** tier gives you a small server at no cost. The setup takes about 20 minutes and you only do it once.
+
+1. **Sign up** at <https://www.oracle.com/cloud/free/>. You'll need a card for identity checks; Always Free resources aren't charged. Choose your **home region** carefully because it can't be changed later; for Ireland, *UK South (London)* or *Germany Central (Frankfurt)* are close.
+   *Recommended:* afterwards, upgrade the account to **Pay As You Go** (Billing → Upgrade). As long as you stay within the Always Free limits it still costs nothing, and Oracle doesn't reclaim "idle" servers on paid accounts. A quiet trip planner looks idle. Set a budget alert (e.g. €1) for peace of mind.
+2. **Create the server:** Compute → Instances → *Create instance*.
+   - Image: **Canonical Ubuntu 24.04**.
+   - Shape: **VM.Standard.E2.1.Micro** (*Always Free-eligible*) is plenty for Wander. *Ampere A1* also works if it's available.
+   - Networking: keep the defaults and make sure *Assign a public IPv4 address* is on.
+   - SSH keys: choose *Generate a key pair* and **download the private key**.
+3. **Open the web ports** in Oracle's network firewall. Open the instance, click its subnet, then the *Default Security List*, then *Add Ingress Rules*. Add two rules with source `0.0.0.0/0`, IP protocol TCP, and destination ports `80` and `443`.
+4. **Connect** with the IP shown on the instance page:
+   ```bash
+   chmod 600 ~/Downloads/ssh-key-*.key
+   ssh -i ~/Downloads/ssh-key-*.key ubuntu@<public-ip>
+   ```
+   If you'd rather not SSH from a work laptop, use **Cloud Shell** (the `>_` icon at the top of the Oracle console). Upload the key there and run the same command.
+5. **Install Wander** (on the server):
+   ```bash
+   curl -fsSLO https://raw.githubusercontent.com/HarryMulcahy/Trip-planner/main/deploy/oracle-setup.sh
+   sudo bash oracle-setup.sh
+   ```
+   It prints your address, e.g. `https://129-151-10-20.sslip.io`. [sslip.io](https://sslip.io) is a free name that points at your IP, so no domain is needed. If the HTTPS certificate fails, create a free subdomain at [duckdns.org](https://www.duckdns.org) pointing at the IP and re-run with `sudo DOMAIN=yourname.duckdns.org bash oracle-setup.sh`.
+6. **On your phone:** open the address in Safari, then *Share → Add to Home Screen*. (On Android, use Chrome's *Install app*.) Create your account, then share trip invite codes with friends; they use the same address.
+
+**Afterwards:**
+
+| | |
+|---|---|
+| Get the latest code after a push | `sudo bash /opt/wander/deploy/update.sh` (on the server) |
+| Is it running? / live log | `systemctl status wander caddy` / `journalctl -u wander -f` |
+| Backups | Daily, in `/var/backups/wander-YYYY-MM-DD.tgz` (14 kept). Copy one off occasionally: `scp -i <key> ubuntu@<ip>:/var/backups/wander-*.tgz .` |
+| Move your local trips across (optional) | `scp -i <key> -r data ubuntu@<ip>:/tmp/wdata`, then on the server: `sudo cp -r /tmp/wdata/. /var/lib/wander/ && sudo chown -R wander:wander /var/lib/wander && sudo systemctl restart wander` |
+
+The setup script runs Wander as an unprivileged service that can only write its own data folder. It listens only on localhost, with Caddy in front handling HTTPS and certificate renewal. It sets `COOKIE_SECURE=1` (cookies only over HTTPS) and `TRUST_PROXY=1` (so the login rate limit applies per visitor rather than to the proxy).
 
 ## Features
 
@@ -68,6 +106,7 @@ public/lib/export.js .ics and .csv builders (pure, tested)
 public/sw.js         service worker (offline + install)
 public/manifest.webmanifest, public/icons/   app-install metadata and icons
 scripts/make-icons.mjs  regenerates the icons (writes PNG directly, no dependencies)
+deploy/              oracle-setup.sh (one-time server setup) + update.sh
 data/                wander.json + uploads/ (receipt photos) — back this folder up
 test/                node:test suites (no sockets needed)
 ```

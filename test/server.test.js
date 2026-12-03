@@ -520,3 +520,17 @@ test('installable app assets and CSP for map tiles', async () => {
   assert.match(page.headers['content-security-policy'], /img-src 'self' data: blob: https:\/\/tile\.openstreetmap\.org;/);
   assert.match(page.headers['content-security-policy'], /connect-src 'self'/, 'no third-party fetches from the page');
 });
+
+test('TRUST_PROXY: login rate limit is per client, not per proxy', async () => {
+  const pdir = fs.mkdtempSync(path.join(os.tmpdir(), 'wander-proxy-'));
+  const { handler: hp } = createApp({ dataFile: path.join(pdir, 'd.json'), trustProxy: true });
+  const login = (xff) => new Promise((resolve) => {
+    const req = Readable.from([Buffer.from(JSON.stringify({ username: 'nobody', password: 'wrongpass1' }))]);
+    Object.assign(req, { method: 'POST', url: '/api/login', socket: { remoteAddress: '127.0.0.1' }, headers: { host: 'x', 'content-type': 'application/json', 'x-forwarded-for': xff } });
+    hp(req, { setHeader() {}, writeHead(st) { this.st = st; }, end() { resolve(this.st); } });
+  });
+  for (let i = 0; i < 20; i++) await login('203.0.113.9');
+  assert.equal(await login('203.0.113.9'), 429, 'attacker is throttled');
+  assert.equal(await login('198.51.100.7'), 401, 'another visitor behind the same proxy is not');
+  fs.rmSync(pdir, { recursive: true, force: true });
+});

@@ -144,7 +144,7 @@ async function nominatimGeocode(q) {
   return hit ? { lat: Number(hit.lat), lon: Number(hit.lon), label: hit.display_name } : null;
 }
 
-export function createApp({ dataFile = path.join(ROOT, 'data', 'wander.json'), geocode = nominatimGeocode } = {}) {
+export function createApp({ dataFile = path.join(ROOT, 'data', 'wander.json'), geocode = nominatimGeocode, trustProxy = process.env.TRUST_PROXY === '1' } = {}) {
   const store = new Store(dataFile);
   const db = store.data;
   const uploadDir = path.join(path.dirname(dataFile), 'uploads');
@@ -911,7 +911,12 @@ export function createApp({ dataFile = path.join(ROOT, 'data', 'wander.json'), g
       }
       const m = url.pathname.match(r.re);
       const params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])]));
-      const ip = req.socket.remoteAddress || '';
+      // Behind a reverse proxy (Caddy) every request comes from 127.0.0.1, which
+      // would make the login rate limit global. With TRUST_PROXY=1, use the
+      // client address the proxy put in X-Forwarded-For (Caddy overwrites any
+      // value the client sent, so it can't be spoofed through it).
+      const fwd = trustProxy && String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+      const ip = fwd || req.socket.remoteAddress || '';
       const out = await r.handler({ req, res, user, body, raw, params, query: url.searchParams, ip });
       if (out.buffer) {
         res.writeHead(200, { 'Content-Type': out.type, 'Content-Length': out.buffer.length, 'Cache-Control': 'private, max-age=86400' });
