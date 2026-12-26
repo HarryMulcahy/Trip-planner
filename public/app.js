@@ -38,6 +38,7 @@ const state = {
 
 const TABS = [
   { key: 'itinerary', label: 'Itinerary' },
+  { key: 'discover', label: 'Discover' },
   { key: 'map', label: 'Map' },
   { key: 'money', label: 'Money' },
   { key: 'score', label: 'Score' },
@@ -688,7 +689,7 @@ function renderPanel() {
   if (!panel || !state.trip) return;
   state.panelStale = false;
   const tab = state.tab === 'chat' ? 'itinerary' : state.tab; // chat tab = itinerary panel hidden on narrow screens
-  const render = { itinerary: renderItinerary, map: renderMap, money: renderMoney, score: renderScore, people: renderPeople }[tab];
+  const render = { itinerary: renderItinerary, discover: renderDiscover, map: renderMap, money: renderMoney, score: renderScore, people: renderPeople }[tab];
   panel.replaceChildren(...render().flat().filter(Boolean)); // optional sections may be false
   if (state.tab === 'chat') $('#chat-input')?.focus();
 }
@@ -1537,6 +1538,77 @@ async function removePayment(p) {
 // ---------------------------------------------------------------------------
 // Worthiness score
 // ---------------------------------------------------------------------------
+function renderDiscover() {
+  const t = state.trip;
+  const section = h('section', { class: 'card discover' },
+    h('h3', {}, `Discover ${t.destination || 'activities'}`),
+    h('p', { class: 'muted small' }, 'Swipe through ideas for this trip. Shortlisted ones land below — add them to the itinerary when the group agrees.'),
+    h('div', { id: 'deck-area' }, h('p', { class: 'muted' }, 'Loading…')));
+  loadDeck();
+  return [section, h('section', { class: 'card', id: 'shortlist-card' }, h('p', { class: 'muted' }, 'Loading shortlist…'))];
+}
+
+async function loadDeck() {
+  const t = state.trip;
+  const deckArea = $('#deck-area');
+  const slCard = $('#shortlist-card');
+  if (!deckArea || !slCard || !t) return;
+  try {
+    const { cards, shortlist } = await api('GET', `/api/trips/${t.id}/deck`);
+    if (!$('#deck-area') || state.trip?.id !== t.id) return;
+    const card = cards[0];
+    deckArea.replaceChildren(
+      h('p', { class: 'muted small deck-count' }, `${cards.length} left to swipe · ${shortlist.length} shortlisted`),
+      card ? h('div', { class: 'swipe-card', id: 'swipe-card' },
+        card.image ? h('img', { src: card.image, alt: card.title, loading: 'lazy' }) : null,
+        h('div', { class: 'swipe-body' },
+          h('span', { class: 'badge' }, card.category),
+          h('strong', {}, card.title),
+          h('p', { class: 'small muted' }, card.description),
+          h('div', { class: 'swipe-price' }, card.price > 0 ? `${money(Math.round(card.price * 100))} / person` : 'Free'))),
+        h('div', { class: 'btn-row swipe-actions' },
+          h('button', { class: 'btn ghost', onclick: () => swipe(t, card, 'skip') }, '✕ Skip'),
+          h('button', { class: 'btn primary', onclick: () => swipe(t, card, 'like') }, '♥ Shortlist')))
+      : h('p', { class: 'muted' }, 'Deck finished — everything is swiped. Unlike something below to bring it back.'));
+    slCard.replaceChildren(
+      h('h3', {}, `Shortlist (${shortlist.length})`),
+      shortlist.length === 0
+        ? h('p', { class: 'muted' }, 'Nothing shortlisted yet. Swipe right on activities the group might like.')
+        : h('div', {}, shortlist.map((s) => h('div', { class: 'shortlist-row' },
+            h('div', {},
+              h('strong', {}, s.title),
+              h('div', { class: 'muted small' }, s.price > 0 ? `${money(Math.round(s.price * 100))} / person` : 'Free')),
+            h('div', { class: 'btn-row' },
+              h('button', { class: 'btn primary small', onclick: () => addShortlisted(t, s) }, 'Add to itinerary'),
+              h('button', { class: 'btn ghost small', onclick: () => unlike(t, s) }, '✕'))))));
+  } catch (err) {
+    deckArea.replaceChildren(h('p', { class: 'muted' }, err.message));
+  }
+}
+
+async function swipe(t, card, decision) {
+  try {
+    await api('POST', `/api/trips/${t.id}/swipe`, { suggestionId: card.id, decision });
+    loadDeck();
+  } catch (err) { toast(err.message); }
+}
+
+async function unlike(t, s) {
+  try {
+    await api('DELETE', `/api/trips/${t.id}/shortlist/${encodeURIComponent(s.id)}`);
+    loadDeck();
+  } catch (err) { toast(err.message); }
+}
+
+async function addShortlisted(t, s) {
+  try {
+    const { trip } = await api('POST', `/api/trips/${t.id}/shortlist/${encodeURIComponent(s.id)}/add`, {});
+    setTrip(trip);
+    toast(`Added “${s.title}” to the itinerary`);
+    loadDeck();
+  } catch (err) { toast(err.message); }
+}
+
 function renderScore() {
   const t = state.trip;
   const saved = normalizeScoreConfig(t.scoreConfig);
