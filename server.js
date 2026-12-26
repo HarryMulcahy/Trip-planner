@@ -13,6 +13,7 @@ import {
   normalizeScoreConfig, DEFAULT_SCORE_CONFIG, formatMoney,
   parseRate, convertCents, allocate,
 } from './public/lib/calc.js';
+import { buildSuggestions } from './catalog.js';
 
 const scrypt = promisify(crypto.scrypt);
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -219,6 +220,16 @@ export function createApp({ dataFile = path.join(ROOT, 'data', 'wander.json'), g
       lastMessage: last ? { text: last.text.slice(0, 80), system: !!last.system, ts: last.ts } : null,
     };
   }
+  function ensureSuggestions(trip) {
+    if (!trip.suggestions) trip.suggestions = buildSuggestions(trip.destination, trip.currency);
+    if (!trip.swipes) trip.swipes = {};
+    return trip.suggestions;
+  }
+  function mySwipes(trip, user) {
+    if (!trip.swipes) trip.swipes = {};
+    return trip.swipes[user.id] || {};
+  }
+
   function tripView(t, viewer) {
     const ids = new Set(t.memberIds);
     for (const it of t.items) {
@@ -453,6 +464,7 @@ export function createApp({ dataFile = path.join(ROOT, 'data', 'wander.json'), g
       id: newId(), ownerId: user.id, memberIds: [user.id], inviteCode: inviteCode(),
       items: [], payments: [], messages: [], msgSeq: 0, version: 1,
       polls: [], rsvp: { [user.id]: { status: 'going', arrive: '', depart: '' } }, budgets: {}, reads: {}, rates: {},
+      suggestions: null, swipes: {},
       scoreConfig: normalizeScoreConfig(DEFAULT_SCORE_CONFIG), createdAt: Date.now(), updatedAt: Date.now(),
     };
     applyTripDetails(trip, body, true);
@@ -782,6 +794,64 @@ export function createApp({ dataFile = path.join(ROOT, 'data', 'wander.json'), g
     }
     touch(trip);
     return { json: { trip: tripView(trip, user) } };
+  });
+
+  // --- activity discovery (swipe deck) ---------------------------------------
+  route('GET', '/api/trips/:id/deck', ({ user, params }) => {
+    const trip = memberTrip(params.id, user);
+    const suggestions = ensureSuggestions(trip);
+    const swipes = mySwipes(trip, user);
+    const cards = suggestions.filter((s) => !swipes[s.id]);
+    const shortlist = suggestions.filter((s) => swipes[s.id] === 'like');
+    return { json: { cards, shortlist, remaining: cards.length } };
+  });
+
+  route('POST', '/api/trips/:id/swipe', ({ user, params, body }) => {
+    const trip = memberTrip(params.id, user);
+    const suggestions = ensureSuggestions(trip);
+    const suggestion = suggestions.find((s) => s.id === String(body.suggestionId || ''));
+    if (!suggestion) fail(404, 'Suggestion not found');
+    const decision = body.decision === 'like' ? 'like' : 'skip';
+    if (!trip.swipes[user.id]) trip.swipes[user.id] = {};
+    trip.swipes[user.id][suggestion.id] = decision;
+    touch(trip);
+    return { json: { ok: true, decision } };
+  });
+
+  route('DELETE', '/api/trips/:id/shortlist/:sid', ({ user, params }) => {
+    const trip = memberTrip(params.id, user);
+    if (trip.swipes?.[user.id]) delete trip.swipes[user.id][params.sid];
+    touch(trip);
+    return { json: { ok: true } };
+  });
+
+  route('POST', '/api/trips/:id/shortlist/:sid/add', ({ user, params, body }) => {
+    const trip = memberTrip(params.id, user);
+    const suggestions = ensureSuggestions(trip);
+    const suggestion = suggestions.find((s) => s.id === params.sid);
+    if (!suggestion) fail(404, 'Suggestion not found');
+    if (mySwipes(trip, user)[suggestion.id] !== 'like') fail(400, 'Shortlist this activity first');
+    const item = {
+      id: newId(),
+      ...validateItem({
+        type: 'activity',
+        title: suggestion.title,
+        price: String(suggestion.price),
+        currency: suggestion.currency,
+        date: body.date || '',
+        time: body.time || '',
+        notes: suggestion.description,
+        status: 'tobook',
+        payerId: user.id,
+        split: { mode: 'equal', participants: [...trip.memberIds] },
+      }, trip, null),
+      votes: [], comments: [], receipts: [], geo: null, createdBy: user.id, createdAt: Date.now(),
+    };
+    trip.items.push(item);
+    commitItemRate(trip, item);
+    systemMessage(trip, `${user.name} shortlisted “${item.title}” into the itinerary`);
+    touch(trip);
+    return { status: 201, json: { trip: tripView(trip, user), item } };
   });
 
   // --- settle-up payments ---------------------------------------------------
